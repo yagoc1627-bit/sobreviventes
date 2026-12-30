@@ -1,0 +1,64 @@
+<!doctype html><html lang="pt-BR"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Sobreviventes</title>
+<style>
+:root{color-scheme:dark}body{margin:0;padding:12px;background:#252a26;color:#e6e2d3;font:14px system-ui,sans-serif}
+h2{font:700 15px Georgia,serif;margin:14px 0 6px;border-bottom:2px dashed #6d7363}
+.l{display:flex;justify-content:space-between;align-items:center;margin:6px 0}
+input{width:52px;background:#1b1f1c;color:inherit;border:1px solid #6d7363;padding:5px}
+button{background:#c9a227;color:#1b1f1c;border:0;padding:7px 12px;font-weight:700;cursor:pointer}
+button:disabled{opacity:.35}#rolar{width:100%;margin:6px 0}
+.d{display:inline-grid;place-items:center;width:30px;height:30px;margin:2px;background:#e6e2d3;color:#222;font-weight:700}
+.s{background:#8e2f24;color:#fff}.ok{outline:3px solid #c9a227}
+#log div.r{border-bottom:1px solid #454b42;padding:6px 0}
+</style>
+<div class="l">Atributo <input id="a" type="number" min="0" value="3"></div>
+<div class="l">Perícia <input id="p" type="number" min="0" value="1"></div>
+<div class="l">Equipamento / modificador <input id="m" type="number" value="0"></div>
+<div class="l">Estresse <span><button id="em">−</button> <b id="e">0</b> <button id="ep">+</button></span></div>
+<button id="rolar">Rolar dados</button><button id="push" disabled>Forçar a rolagem (+1 estresse)</button>
+<h2>Ameaça</h2><div class="l"><b id="t">0</b><span id="gm"><button id="tm">−</button> <button id="tp">+</button></span></div>
+<h2>Rolagens da mesa</h2><div id="log">Nenhuma rolagem ainda.</div>
+<script type="module">
+import OBR from "https://cdn.jsdelivr.net/npm/@owlbear-rodeo/sdk@3.1.0/+esm";
+const $=i=>document.getElementById(i),K="sobreviventes/";
+let stress=0,last=null,nome="Jogador",first=true;
+try{stress=+localStorage.getItem(K+"e")||0}catch{}
+const d=s=>({v:1+Math.floor(Math.random()*6),s});
+const setStress=n=>{stress=Math.max(0,n);$("e").textContent=stress;try{localStorage.setItem(K+"e",stress)}catch{}};
+setStress(stress);
+function show(r){
+ if(first){$("log").textContent="";first=false}
+ const el=document.createElement("div");el.className="r";
+ const hit=r.dice.filter(x=>x.v===6).length,walk=r.dice.some(x=>x.s&&x.v===1);
+ const h=document.createElement("div");
+ h.textContent=`${r.nome}${r.push?" (forçou)":""}: ${hit?hit+" sucesso(s)":"falha"}${walk?". Errante no dado de estresse!":""}`;
+ el.append(h);
+ for(const x of r.dice){const s=document.createElement("span");s.className="d"+(x.s?" s":"")+(x.v===6?" ok":"");s.textContent=x.s&&x.v===1?"☠":x.v;el.append(s)}
+ $("log").prepend(el);
+}
+function send(r){
+ last=r;show(r);
+ $("push").disabled=r.push||r.dice.some(x=>x.s&&x.v===1)||r.dice.every(x=>x.v===6);
+ if(OBR.isAvailable)OBR.broadcast.sendMessage(K+"roll",r);
+}
+$("rolar").onclick=()=>{
+ const n=Math.max(0,+$("a").value+ +$("p").value+ +$("m").value);
+ const dice=[...Array.from({length:n},()=>d(false)),...Array.from({length:stress},()=>d(true))];
+ if(dice.length)send({nome,dice,push:false});
+};
+$("push").onclick=()=>{
+ setStress(stress+1);
+ send({nome,push:true,dice:[...last.dice.map(x=>x.v===6?x:d(x.s)),d(true)]});
+};
+$("em").onclick=()=>setStress(stress-1);$("ep").onclick=()=>setStress(stress+1);
+let threat=0;
+const setT=n=>{threat=n;$("t").textContent=n};
+const change=k=>{setT(Math.max(0,Math.min(6,threat+k)));if(OBR.isAvailable)OBR.room.setMetadata({[K+"t"]:threat})};
+$("tm").onclick=()=>change(-1);$("tp").onclick=()=>change(1);
+if(OBR.isAvailable)OBR.onReady(async()=>{
+ nome=await OBR.player.getName();
+ $("gm").hidden=(await OBR.player.getRole())!=="GM";
+ setT((await OBR.room.getMetadata())[K+"t"]||0);
+ OBR.room.onMetadataChange(m=>setT(m[K+"t"]||0));
+ OBR.broadcast.onMessage(K+"roll",e=>show(e.data));
+});
+</script></html>
